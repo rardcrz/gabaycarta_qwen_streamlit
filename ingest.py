@@ -202,7 +202,7 @@ def build_and_save_index(
         raise ValueError("No text chunks were produced from the PDFs.")
 
     if progress_cb:
-        progress_cb(f"Embedding {len(chunks)} chunks...", 0.75)
+        progress_cb(f"Embedding {len(chunks)} chunks with BAAI/bge-m3...", 0.75)
 
     embedder.max_seq_length = EMBEDDER_MAX_SEQ_LENGTH
     texts = [c["text"] for c in chunks]
@@ -228,48 +228,6 @@ def build_and_save_index(
         progress_cb("Index build complete.", 1.0)
 
     return index, chunks, stats
-
-
-def rebuild_index_from_chunks(
-    index_dir: Path,
-    embedder: Any,
-    progress_cb: Optional[Callable[[str, float], None]] = None,
-) -> tuple[faiss.Index, list[dict]]:
-    """Re-embed existing chunks.pkl and overwrite faiss.index without re-parsing PDFs."""
-    index_dir = Path(index_dir)
-    chunks_path = index_dir / "chunks.pkl"
-    if not chunks_path.exists():
-        raise FileNotFoundError(f"Missing {chunks_path}. Build index from PDFs first.")
-
-    with open(chunks_path, "rb") as f:
-        chunks = pickle.load(f)
-    if not chunks:
-        raise ValueError("chunks.pkl is empty.")
-
-    if progress_cb:
-        progress_cb(f"Re-embedding {len(chunks)} existing chunks...", 0.25)
-
-    embedder.max_seq_length = EMBEDDER_MAX_SEQ_LENGTH
-    texts = [c["text"] for c in chunks]
-    emb = embedder.encode(
-        texts,
-        batch_size=32,
-        normalize_embeddings=True,
-        show_progress_bar=False,
-    )
-    emb = np.asarray(emb, dtype="float32")
-
-    if progress_cb:
-        progress_cb("Saving updated FAISS index...", 0.85)
-
-    index = faiss.IndexFlatIP(emb.shape[1])
-    index.add(emb)
-    faiss.write_index(index, str(index_dir / "faiss.index"))
-
-    if progress_cb:
-        progress_cb("Index re-embedding complete.", 1.0)
-
-    return index, chunks
 
 
 def load_saved_index(index_dir: Path) -> tuple[faiss.Index, list[dict]]:

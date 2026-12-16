@@ -4,7 +4,6 @@ import datetime
 import importlib
 import json
 from pathlib import Path
-import re
 from threading import Thread
 import time
 from typing import Any, Generator, Optional
@@ -26,11 +25,6 @@ from config import (
 )
 
 
-def _strip_thinking(text: str) -> str:
-    """Remove any <think>...</think> reasoning block if emitted by a Qwen3 model."""
-    return re.sub(r"<think>.*?</think>\s*", "", text, flags=re.DOTALL).strip()
-
-
 def has_cuda() -> bool:
     """Return True when PyTorch is installed and CUDA is available."""
     try:
@@ -43,62 +37,6 @@ def has_cuda() -> bool:
 def get_device() -> str:
     """Return 'cuda' when a GPU is available, otherwise 'cpu'."""
     return "cuda" if has_cuda() else "cpu"
-
-
-class FastEmbedEmbedder:
-    """Lightweight ONNX CPU embedder via fastembed (free, low RAM for Streamlit Cloud)."""
-
-    def __init__(self, model_id: str) -> None:
-        from fastembed import TextEmbedding
-
-        self.model_id = model_id
-        self.max_seq_length = EMBEDDER_MAX_SEQ_LENGTH
-        self._is_e5 = "e5" in model_id.lower()
-        try:
-            self.model = TextEmbedding(model_name=model_id)
-        except Exception:
-            if model_id == "intfloat/multilingual-e5-small":
-                from fastembed.common.model_description import ModelSource, PoolingType
-
-                TextEmbedding.add_custom_model(
-                    model="intfloat/multilingual-e5-small",
-                    pooling=PoolingType.MEAN,
-                    normalization=True,
-                    sources=ModelSource(hf="intfloat/multilingual-e5-small"),
-                    dim=384,
-                    model_file="onnx/model.onnx",
-                )
-                self.model = TextEmbedding(model_name=model_id)
-            else:
-                raise
-
-    def _encode_raw(self, inputs: list[str], normalize_embeddings: bool) -> np.ndarray:
-        arr = np.asarray(list(self.model.embed(inputs)), dtype="float32")
-        if arr.ndim == 1 and len(inputs) == 1:
-            arr = arr.reshape(1, -1)
-        if normalize_embeddings and len(arr):
-            norms = np.linalg.norm(arr, axis=1, keepdims=True)
-            arr = arr / np.clip(norms, 1e-12, None)
-        return arr
-
-    def encode(
-        self,
-        texts: list[str],
-        batch_size: int = 32,
-        normalize_embeddings: bool = True,
-        show_progress_bar: bool = False,
-    ) -> np.ndarray:
-        _ = batch_size, show_progress_bar
-        inputs = [f"passage: {t}" for t in texts] if self._is_e5 else list(texts)
-        return self._encode_raw(inputs, normalize_embeddings=normalize_embeddings)
-
-    def encode_query(
-        self,
-        question: str,
-        normalize_embeddings: bool = True,
-    ) -> np.ndarray:
-        q_text = f"query: {question}" if self._is_e5 else question
-        return self._encode_raw([q_text], normalize_embeddings=normalize_embeddings)
 
 
 class HFInferenceEmbedder:
@@ -155,9 +93,7 @@ def load_embedder(
     backend: str = "local",
     api_key: Optional[str] = None,
 ) -> Any:
-    """Load FastEmbed (ONNX), Hugging Face API, or local SentenceTransformer embedder."""
-    if backend == "fastembed":
-        return FastEmbedEmbedder(embedder_id)
+    """Load either a local SentenceTransformer or the Hugging Face API embedder."""
     if backend == "api":
         return HFInferenceEmbedder(embedder_id, api_key=api_key)
     from sentence_transformers import SentenceTransformer
@@ -233,16 +169,8 @@ def retrieve(
     k: int = DEFAULT_TOP_K,
 ) -> list[tuple[dict, float]]:
     """Retrieve top-k chunks and cosine similarity scores from FAISS."""
-    if hasattr(embedder, "encode_query"):
-        q = embedder.encode_query(question, normalize_embeddings=True)
-    else:
-        q = embedder.encode([question], normalize_embeddings=True)
+    q = embedder.encode([question], normalize_embeddings=True)
     q = np.asarray(q, dtype="float32")
-    if q.shape[1] != index.d:
-        raise ValueError(
-            f"Index dimension ({index.d}) does not match embedder dimension ({q.shape[1]}). "
-            "Click 'Re-embed Existing Chunks' in the sidebar to match your embedder."
-        )
     top_k = min(max(int(k), 1), len(chunks))
     scores, ids = index.search(q, top_k)
     return [
@@ -345,10 +273,6 @@ def _validate_and_retrieve(
         hits = retrieve(clean_q, embedder, index, chunks, k=k)
         result["retrieval_s"] = time.perf_counter() - t0
         result["hits"] = hits
-    except ValueError as exc:
-        result["answer"] = str(exc)
-        result["status"] = f"retrieval_error: {exc}"
-        return result, None
     except Exception as exc:
         result["answer"] = "Sorry, something went wrong while searching the documents."
         result["status"] = f"retrieval_error: {exc}"
@@ -397,7 +321,7 @@ def ask_rag(
                 top_p=float(top_p),
             )
             result["generation_s"] = time.perf_counter() - t0
-            text = _strip_thinking(resp.choices[0].message.content or "")
+            text = (resp.choices[0].message.content or "").strip()
             if getattr(resp, "usage", None):
                 result["prompt_tokens"] = getattr(resp.usage, "prompt_tokens", None)
                 result["completion_tokens"] = getattr(resp.usage, "completion_tokens", None)
@@ -405,7 +329,7 @@ def ask_rag(
             result["answer"] = text or NOT_FOUND_MESSAGE
             result["status"] = "ok"
         except Exception as exc:
-            result["answer"] = f"Inference API error: {exc}"
+            result["answer"] = "Sorry, something went wrong while calling the inference API."
             result["status"] = f"api_error: {exc}"
         if log_path:
             log_interaction(result, min_score, log_path)
@@ -488,8 +412,6 @@ def stream_rag(
         messages = _build_messages(clean_q, result["hits"])
         chunks_out: list[str] = []
         first_token_s: Optional[float] = None
-        in_think = False
-        raw_buffer = ""
         t0 = time.perf_counter()
         try:
             stream = model.client.chat.completions.create(
@@ -504,39 +426,15 @@ def stream_rag(
                 if not getattr(event, "choices", None):
                     continue
                 delta = getattr(event.choices[0].delta, "content", None)
-                if not delta:
-                    continue
-                raw_buffer += delta
-                if not in_think and "<think>" in raw_buffer:
-                    in_think = True
-                if in_think:
-                    if "</think>" in raw_buffer:
-                        after = raw_buffer.split("</think>", 1)[1].lstrip()
-                        raw_buffer = ""
-                        in_think = False
-                        if after:
-                            if first_token_s is None:
-                                first_token_s = time.perf_counter() - t0
-                            chunks_out.append(after)
-                            yield after, None
-                    continue
-                # Hold brief partial '<think' prefix if at start
-                if len(raw_buffer) < 8 and "<think>".startswith(raw_buffer.lstrip()):
-                    continue
-                emit = raw_buffer
-                raw_buffer = ""
-                if first_token_s is None and emit.strip():
-                    first_token_s = time.perf_counter() - t0
-                chunks_out.append(emit)
-                yield emit, None
-
-            if raw_buffer and not in_think:
-                chunks_out.append(raw_buffer)
-                yield raw_buffer, None
+                if delta:
+                    if first_token_s is None and delta.strip():
+                        first_token_s = time.perf_counter() - t0
+                    chunks_out.append(delta)
+                    yield delta, None
 
             result["generation_s"] = time.perf_counter() - t0
             result["ttft_s"] = first_token_s
-            result["answer"] = _strip_thinking("".join(chunks_out)) or NOT_FOUND_MESSAGE
+            result["answer"] = "".join(chunks_out).strip() or NOT_FOUND_MESSAGE
             result["status"] = "ok"
             if not chunks_out:
                 yield result["answer"], result
@@ -544,7 +442,7 @@ def stream_rag(
                 yield "", result
         except Exception as exc:
             result["generation_s"] = time.perf_counter() - t0
-            result["answer"] = f"Inference API error: {exc}"
+            result["answer"] = "Sorry, something went wrong while calling the inference API."
             result["status"] = f"api_error: {exc}"
             if not chunks_out:
                 yield result["answer"], result
