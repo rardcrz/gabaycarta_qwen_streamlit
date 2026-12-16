@@ -9,6 +9,8 @@ import streamlit as st
 
 from config import (
     DEFAULT_API_BASE_URL,
+    DEFAULT_API_MODEL_ID,
+    DEFAULT_CLOUD_EMBEDDER_ID,
     DEFAULT_EMBEDDER_ID,
     DEFAULT_MAX_NEW_TOKENS,
     DEFAULT_MIN_SCORE,
@@ -22,7 +24,7 @@ from config import (
     PDF_DIR as DEFAULT_PDF_DIR,
     SAMPLE_QUESTIONS,
 )
-from ingest import build_and_save_index, load_saved_index
+from ingest import build_and_save_index, load_saved_index, rebuild_index_from_chunks
 from rag_engine import (
     ask_rag,
     get_device,
@@ -83,9 +85,25 @@ def _local_transformers_available() -> bool:
         return False
 
 
+def _fastembed_available() -> bool:
+    """Return True if fastembed (lightweight ONNX embedder) is installed."""
+    try:
+        import fastembed  # noqa: F401
+
+        return True
+    except Exception:
+        return False
+
+
 def _get_default_api_token() -> str:
-    """Read HF_TOKEN or GABAYCARTA_API_KEY from environment or Streamlit secrets."""
-    for key in ("HF_TOKEN", "GABAYCARTA_API_KEY", "OPENAI_API_KEY"):
+    """Read Groq / OpenRouter / OpenAI / HF API key from env or Streamlit secrets."""
+    for key in (
+        "GROQ_API_KEY",
+        "OPENROUTER_API_KEY",
+        "GABAYCARTA_API_KEY",
+        "OPENAI_API_KEY",
+        "HF_TOKEN",
+    ):
         val = os.environ.get(key)
         if val:
             return val
@@ -97,9 +115,9 @@ def _get_default_api_token() -> str:
     return ""
 
 
-@st.cache_resource(show_spinner="Connecting to embedding model...")
-def get_embedder(embedder_id: str, backend: str, api_key: str):
-    return load_embedder(embedder_id, backend=backend, api_key=api_key)
+@st.cache_resource(show_spinner="Loading embedding model...")
+def get_embedder(embedder_id: str, embed_backend: str, api_key: str):
+    return load_embedder(embedder_id, backend=embed_backend, api_key=api_key)
 
 
 @st.cache_resource(show_spinner="Loading Qwen model (this may take a moment)...")
@@ -164,6 +182,7 @@ def _render_chat_view(
     log_path: Path,
     model_id: str,
     embedder_id: str,
+    embed_backend: str,
     backend: str,
     use_4bit: bool,
     api_base_url: str,
@@ -192,6 +211,25 @@ def _render_chat_view(
         )
         return
 
+    try:
+        cached_idx, _ = get_vector_store(str(index_dir), index_mtime)
+        if embed_backend == "fastembed" and "e5-small" in embedder_id and cached_idx.d != 384:
+            st.warning(
+                f"The saved FAISS index has dimension `{cached_idx.d}` (likely BGE-M3), "
+                f"but `{embedder_id}` outputs `384`-dim vectors. Click below once to re-embed "
+                "your existing 2,344 chunks for the free FastEmbed model."
+            )
+            if st.button("Re-embed Existing Chunks Now", type="primary"):
+                with st.spinner("Re-embedding existing chunks for FastEmbed..."):
+                    emb = get_embedder(embedder_id, embed_backend, api_key)
+                    rebuild_index_from_chunks(index_dir=index_dir, embedder=emb)
+                    get_vector_store.clear()
+                st.success("Index updated! You can chat now.")
+                st.rerun()
+            return
+    except Exception:
+        pass
+
     if not st.session_state.messages:
         st.markdown("##### Try a sample question")
         cols = st.columns(2)
@@ -217,7 +255,7 @@ def _render_chat_view(
 
     with st.chat_message("assistant"):
         try:
-            embedder = get_embedder(embedder_id, backend, api_key)
+            embedder = get_embedder(embedder_id, embed_backend, api_key)
             index, chunks = get_vector_store(str(index_dir), index_mtime)
             tokenizer, model = get_llm(
                 model_id, backend, use_4bit, api_base_url, api_key
@@ -413,6 +451,7 @@ def main() -> None:
         st.header("Qwen & Retrieval Settings")
         cuda_available = has_cuda()
         local_available = _local_transformers_available()
+        fastembed_available = _fastembed_available()
         backend_options = ["api", "local"] if local_available else ["api"]
         default_backend = (
             1
@@ -424,26 +463,47 @@ def main() -> None:
             options=backend_options,
             index=default_backend,
             format_func=lambda b: (
-                "Remote API (Streamlit Cloud / HF Router)"
+                "Remote API (Free Groq / OpenRouter)"
                 if b == "api"
                 else "Local (GPU / CPU Transformers)"
             ),
         )
-        model_id = st.text_input("Model ID", value=DEFAULT_MODEL_ID)
-        embedder_id = st.text_input("Embedder ID", value=DEFAULT_EMBEDDER_ID)
         if backend == "api":
+            model_id = st.text_input("Model ID", value=DEFAULT_API_MODEL_ID)
             api_base_url = st.text_input(
                 "API Base URL", value=DEFAULT_API_BASE_URL
             )
             api_key = st.text_input(
-                "HF / API Token",
+                "API Key (GROQ_API_KEY / OpenRouter)",
                 value=_get_default_api_token(),
                 type="password",
-                help="Set HF_TOKEN in Streamlit Secrets or paste your Hugging Face token here.",
+                help="Free key from console.groq.com (set GROQ_API_KEY in Streamlit Secrets).",
             )
+            embed_options = ["fastembed", "api"] if fastembed_available else ["api"]
+            if local_available:
+                embed_options.append("local")
+            embed_backend = st.selectbox(
+                "Embedding backend",
+                options=embed_options,
+                index=0,
+                format_func=lambda eb: {
+                    "fastembed": "FastEmbed ONNX (Free, Low RAM)",
+                    "api": "HF Feature-Extraction API (Paid HF)",
+                    "local": "Local SentenceTransformer",
+                }[eb],
+            )
+            default_emb = (
+                DEFAULT_CLOUD_EMBEDDER_ID
+                if embed_backend == "fastembed"
+                else DEFAULT_EMBEDDER_ID
+            )
+            embedder_id = st.text_input("Embedder ID", value=default_emb)
             use_4bit = False
-            st.caption("Running inference remotely (low-RAM cloud mode).")
+            st.caption("Running LLM via remote API (free cloud-safe mode).")
         else:
+            model_id = st.text_input("Model ID", value=DEFAULT_MODEL_ID)
+            embed_backend = "local"
+            embedder_id = st.text_input("Embedder ID", value=DEFAULT_EMBEDDER_ID)
             api_base_url = DEFAULT_API_BASE_URL
             api_key = _get_default_api_token()
             st.caption(f"Compute device: `{get_device()}`")
@@ -511,7 +571,7 @@ def main() -> None:
                 progress_bar.progress(min(max(pct, 0.0), 1.0))
 
             try:
-                embedder = get_embedder(embedder_id, backend, api_key)
+                embedder = get_embedder(embedder_id, embed_backend, api_key)
                 _, _, stats = build_and_save_index(
                     pdf_dir=pdf_dir,
                     index_dir=index_dir,
@@ -526,6 +586,29 @@ def main() -> None:
                 )
             except Exception as exc:
                 st.error(f"Index build failed: {exc}")
+
+        if (index_dir / "chunks.pkl").exists():
+            if st.button("Re-embed Existing Chunks", use_container_width=True):
+                re_bar = st.progress(0.0)
+                re_status = st.empty()
+
+                def _on_re_progress(msg: str, pct: float) -> None:
+                    re_status.caption(msg)
+                    re_bar.progress(min(max(pct, 0.0), 1.0))
+
+                try:
+                    embedder = get_embedder(embedder_id, embed_backend, api_key)
+                    idx_new, ch_new = rebuild_index_from_chunks(
+                        index_dir=index_dir,
+                        embedder=embedder,
+                        progress_cb=_on_re_progress,
+                    )
+                    get_vector_store.clear()
+                    st.success(
+                        f"Re-embedded {len(ch_new)} chunks ({idx_new.d}-dim FAISS index)."
+                    )
+                except Exception as exc:
+                    st.error(f"Re-embedding failed: {exc}")
 
         index_mtime = _get_index_mtime(index_dir)
         pdf_count = len([f for f in pdf_dir.iterdir() if f.suffix.lower() == ".pdf"])
@@ -550,6 +633,7 @@ def main() -> None:
             log_path=log_path,
             model_id=model_id,
             embedder_id=embedder_id,
+            embed_backend=embed_backend,
             backend=backend,
             use_4bit=use_4bit,
             api_base_url=api_base_url,

@@ -21,12 +21,15 @@ pip install -r requirements-local.txt
 streamlit run app.py
 ```
 
-## Deploying to Streamlit Community Cloud (with GitHub)
+## Deploying to Streamlit Community Cloud (100% Free with GitHub + Groq)
 
-1. Copy your pre-built `faiss.index` and `chunks.pkl` into `data/index/` (and optionally `evaluation/` into `data/evaluation/`).
-2. Push this folder to GitHub (`requirements.txt` installs lightweight cloud dependencies and `packages.txt` installs `tesseract-ocr`).
-3. On [share.streamlit.io](https://share.streamlit.io), deploy `app.py` and add `HF_TOKEN = "hf_..."` in **App settings → Secrets**.
-4. In the app sidebar, select **Remote API (Streamlit Cloud / HF Router)** so `Qwen/Qwen3-4B-Instruct-2507` and `BAAI/bge-m3` run via Hugging Face Inference without exceeding Streamlit Cloud's RAM limit.
+1. Push this folder to GitHub (`requirements.txt` installs lightweight cloud dependencies including `fastembed`, and `packages.txt` installs `tesseract-ocr`).
+2. Create a free API key at [console.groq.com](https://console.groq.com) (no credit card required).
+3. On [share.streamlit.io](https://share.streamlit.io), deploy `app.py` and add your Groq key in **App settings → Secrets**:
+   ```toml
+   GROQ_API_KEY = "gsk_your_groq_key_here"
+   ```
+4. The app defaults in Cloud mode to **Groq (`qwen/qwen3.8-27b`)** + **FastEmbed ONNX (`intfloat/multilingual-e5-small`)**. If your repo's `data/index/faiss.index` was built with `BAAI/bge-m3` (1024-dim), click **Re-embed Existing Chunks Now** once in the UI to convert it to 384-dim for FastEmbed.
 
 Place your PDFs in `data/pdfs/` (or upload them via the sidebar) and click **Build / Rebuild Index**. If you already built `faiss.index` and `chunks.pkl` in Google Colab, copy them into `data/index/` or set `Index Directory` in the sidebar.
 

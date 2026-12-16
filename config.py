@@ -13,7 +13,9 @@ EVAL_DIR = Path(os.environ.get("GABAYCARTA_EVAL_DIR", DEFAULT_BASE_DIR / "evalua
 # Model & embedding identifiers (matching gabaycarta_qwen_llm_REVISED_patched_v3.ipynb)
 DEFAULT_MODEL_ID = os.environ.get("GABAYCARTA_MODEL_ID", "Qwen/Qwen3-4B-Instruct-2507")
 DEFAULT_EMBEDDER_ID = os.environ.get("GABAYCARTA_EMBEDDER_ID", "BAAI/bge-m3")
-DEFAULT_API_BASE_URL = os.environ.get("GABAYCARTA_API_BASE_URL", "https://router.huggingface.co/v1")
+DEFAULT_API_BASE_URL = os.environ.get("GABAYCARTA_API_BASE_URL", "https://api.groq.com/openai/v1")
+DEFAULT_API_MODEL_ID = os.environ.get("GABAYCARTA_API_MODEL_ID", "qwen/qwen3.8-27b")
+DEFAULT_CLOUD_EMBEDDER_ID = os.environ.get("GABAYCARTA_CLOUD_EMBEDDER_ID", "intfloat/multilingual-e5-small")
 EMBEDDER_MAX_SEQ_LENGTH = 512
 
 # PDF extraction & cleaning settings
