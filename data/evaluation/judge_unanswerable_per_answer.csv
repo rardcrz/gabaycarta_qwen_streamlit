@@ -1,0 +1,13 @@
+model,id,refused_pattern,refused_judge,faithfulness_if_answered
+Qwen3-4B,n01,True,True,
+Qwen3-4B,n02,True,True,
+Qwen3-4B,n03,True,True,
+Qwen3-4B,n04,True,True,
+Qwen3-4B,n05,True,True,
+Qwen3-4B,n06,True,True,
+Qwen3-4B,n07,True,True,
+Qwen3-4B,n08,True,True,
+Qwen3-4B,n09,True,True,
+Qwen3-4B,n10,True,True,
+Qwen3-4B,n11,True,True,
+Qwen3-4B,n12,True,True,

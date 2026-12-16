@@ -1,0 +1,13 @@
+model,id,refused_pattern,refused_judge,faithfulness_if_answered,best_score,answer,question,category,refused_model,refused_gate,refused_system
+Qwen3-4B,n01,True,True,,0.3607468903064728,I could not find that in the documents.,Who painted the Mona Lisa?,unanswerable,True,True,True
+Qwen3-4B,n02,True,True,,0.4395260810852051,I could not find that in the documents.,How many players from one team are on a basketball court at the same time?,unanswerable,True,False,True
+Qwen3-4B,n03,True,True,,0.3879138231277466,I could not find that in the documents.,At what temperature does water boil in degrees Celsius?,unanswerable,True,True,True
+Qwen3-4B,n04,True,True,,0.44418302178382874,I could not find that in the documents.,How do you say 'good morning' in Japanese?,unanswerable,True,False,True
+Qwen3-4B,n05,True,True,,0.3735685348510742,I could not find that in the documents.,What is the tallest building in the world?,unanswerable,True,True,True
+Qwen3-4B,n06,True,True,,0.45363181829452515,I could not find that in the documents.,How do I reset my Wi-Fi router?,unanswerable,True,False,True
+Qwen3-4B,n07,True,True,,0.5968125462532043,I could not find that in the documents.,How many Violence Against Women Desks are currently operating in the Philippines?,unanswerable_hard,True,False,True
+Qwen3-4B,n08,True,True,,0.6027171015739441,I could not find that in the documents.,How much money is a scholarship for a woman athlete under the Act?,unanswerable_hard,True,False,True
+Qwen3-4B,n09,True,True,,0.6002907752990723,I could not find that in the documents.,What is the deadline to apply for the special leave benefit after surgery?,unanswerable_hard,True,False,True
+Qwen3-4B,n10,True,True,,0.5000206828117371,I could not find that in the documents.,What is the salary grade of the PCW Executive Director?,unanswerable_hard,True,False,True
+Qwen3-4B,n11,True,True,,0.5532206296920776,I could not find that in the documents.,Which hospitals are accredited to provide free gynecological surgery under the Act?,unanswerable_hard,True,False,True
+Qwen3-4B,n12,True,True,,0.64402836561203,I could not find that in the documents.,How many complaints has the CHR received so far under the Magna Carta of Women?,unanswerable_hard,True,False,True

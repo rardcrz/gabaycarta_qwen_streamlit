@@ -1,0 +1,26 @@
+category,metric,target,Qwen3-4B
+Retrieval,Precision@K,>= 0.6,0.34
+Retrieval,Recall@K,>= 0.8,0.8466666666666666
+Retrieval,F1@K,>= 0.65,0.4614790764790765
+Retrieval,MRR,>= 0.7,0.7026666666666667
+Lexical,ROUGE-1 F1,>= 0.4,0.3751845652864384
+Lexical,ROUGE-2 F1,>= 0.2,0.2879609747403125
+Lexical,ROUGE-L F1,>= 0.35,0.3483019281209711
+Semantic,BERTScore Precision,>= 0.8,0.8503824281692505
+Semantic,BERTScore Recall,>= 0.8,0.9236435735225678
+Semantic,BERTScore F1,>= 0.8,0.8851411318778992
+Semantic,Cosine similarity,>= 0.75,0.7290115761756897
+RAGAS,Faithfulness,>= 0.8,0.9891304347826086
+RAGAS,Response relevancy,>= 0.8,0.8371929435626321
+RAGAS,Context precision,>= 0.7,0.9281944444444444
+RAGAS,Context recall,>= 0.8,0.99
+RAGAS,Factual correctness,>= 0.8,0.9502415458937198
+LLM judge (1-5),Correctness,>= 4,4.8478260869565215
+LLM judge (1-5),Completeness,>= 4,4.782608695652174
+LLM judge (1-5),Relevance,>= 4,5.0
+LLM judge (1-5),Coherence,>= 4,5.0
+LLM judge (1-5),Hallucination-free,>= 4,4.913043478260869
+Efficiency,Response latency (s),<= 15,8.750733111532238
+Efficiency,Generation speed (tok/s),>= 5,13.777026579738672
+Efficiency,Time to first token (s),<= 3,0.6773808735484314
+Efficiency,Token consumption (total),report,1685.1774193548388
